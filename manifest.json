@@ -1,0 +1,10 @@
+{
+"display_name":"Story Clock",
+"author":"Codex",
+"version":"1.0.0",
+"loading_order":80,
+"requires":[],
+"optional":[],
+"js":"index.js",
+"css":"style.css"
+}
