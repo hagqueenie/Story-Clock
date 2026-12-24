@@ -32,7 +32,8 @@ function save(){
  sync();
  Promise.resolve(ctx().saveMetadata()).catch(()=>toastr.error('Story Clock could not save. Check your connection.'));
 }
-let version=0, timer, busy=false, draft='', editing=null, status='';
+const selected=new Set();
+let version=0, busy=false, draft='', editing=null, status='';
 function render(){
  const c=ctx(), d=data();
  if (!(c.chatId ?? c.getCurrentChatId?.() ?? (c.characterId != null || c.groupId))) {panel.textContent='Open a chat to begin.';return;}
@@ -57,11 +58,11 @@ function render(){
  <div class="line"><button class="primary" id="scAdd">${editing?'Save changes':'Add event'}</button><button id="scReset">Clear</button></div>
  <details><summary>Batch entry</summary><small>One planned event per line, in 24-hour time</small>
  <textarea id="scBatch" rows="4" placeholder="2017-01-09 08:00 Cover goes live&#10;2017-01-09 12:30 Press call"></textarea><button id="scImport">Add plans</button></details>
- <b>Capture notable events</b><div class="line"><select aria-label="Capture mode" id="scMode"><option value="off">Manual only</option><option value="review">Suggest after replies</option><option value="done">Auto-add after replies</option></select><button id="scScan">Scan now</button></div>
- <small>One extra model request per scan. Only the latest exchange is evaluated.</small>
+ <b>Capture notable events</b><div class="line"><select aria-label="Capture mode" id="scMode"><option value="off">Manual only</option><option value="review">Suggest after my message</option><option value="done">Auto-add after my message</option></select><button id="scScan">Scan now</button></div>
+ <small>One extra model request per scan. Automatic scans use your sent message and the preceding kept reply. Scan now uses the latest two messages.</small>
  <small role="status"></small>
  <details><summary>Preview model instructions</summary><p id="scPreview"></p></details>
- <b id="scCount"></b><div class="list"></div>`);
+ <b id="scCount"></b><div class="line" id="scBulk"><button id="scAll">Select all suggestions</button><button id="scRemove"></button></div><div class="list"></div>`);
  function button(parent,label,fn){
  const b=document.createElement('button');b.textContent=label;b.onclick=fn;parent.append(b);
  }
@@ -77,7 +78,7 @@ function render(){
  enabled.checked=d.enabled;
  enabled.onchange=()=>{d.enabled=enabled.checked;save();list();};
  mode.value=d.mode;
- mode.onchange=()=>{d.mode=mode.value;clearTimeout(timer);version++;status='';save();list();};
+ mode.onchange=()=>{d.mode=mode.value;selected.clear();version++;status='';save();list();};
  get('#scScan').onclick=()=>scan(false);
  when.value=editing?.at||d.now;kind.value=editing?.kind||'plan';
  note.value=draft;note.oninput=()=>draft=note.value;
@@ -104,11 +105,40 @@ function list(){
  box.replaceChildren();
  const due=e=>e.kind==='plan'&&e.at<=d.now;
  get('#scCount').textContent='Timeline · '+d.events.length+' events · '+d.events.filter(due).length+' due';
+ const suggestions=d.events.filter(e=>e.kind==='review');
+ for(const e of selected)if(!suggestions.includes(e))selected.delete(e);
+ const remove=get('#scRemove'), all=get('#scAll');
+ get('#scBulk').style.display=suggestions.length?'flex':'none';
+ function refresh(){
+ remove.disabled=!selected.size;
+ remove.textContent='Delete selected ('+selected.size+')';
+ all.textContent=selected.size===suggestions.length?'Clear selection':'Select all suggestions';
+ }
+ refresh();
+ all.onclick=()=>{
+ if(selected.size===suggestions.length)selected.clear();
+ else suggestions.forEach(e=>selected.add(e));
+ list();
+ };
+ remove.onclick=()=>{
+ if(!selected.size||!confirm('Delete '+selected.size+' selected suggestion(s)?'))return;
+ const reset=selected.has(editing);
+ d.events=d.events.filter(e=>e.kind!=='review'||!selected.has(e));
+ selected.clear();save();
+ if(reset){editing=null;draft='';render();}else list();
+ };
  for(const e of [...d.events].sort(order)){
  const card=document.createElement('article'), title=document.createElement('small'), p=document.createElement('p'), buttons=document.createElement('div');
  card.className=due(e)?'due':e.kind;
  title.textContent=show(e.at)+' · '+(due(e)?'Due':{plan:'Planned',done:'Happened',review:'Suggestion'}[e.kind])+(e.auto?' · AI':'');
  p.textContent=e.text;buttons.className='line';card.append(title,p,buttons);box.append(card);
+ if(e.kind==='review'){
+ const check=document.createElement('input');
+ check.type='checkbox';check.checked=selected.has(e);
+ check.setAttribute('aria-label','Select suggestion '+e.text);
+ check.onchange=()=>{if(check.checked)selected.add(e);else selected.delete(e);refresh();};
+ card.prepend(check);
+ }
  const action=(label,fn)=>{const b=document.createElement('button');b.textContent=label;b.onclick=fn;buttons.append(b);};
  if(e.kind!=='done')action(e.kind==='review'?'Accept':'Mark happened',()=>{e.kind='done';save();render();});
  action('Edit',()=>{editing=e;draft=e.text;render();get('textarea').focus();});
@@ -116,12 +146,12 @@ function list(){
  }
 }
 const normalize=s=>s.toLowerCase().replace(/[^\p{L}\p{N}]/gu,'');
-function exchange(){
- const a=ctx().chat.filter(m=>!m.is_system).slice(-2);
+function exchange(end){
+ const a=ctx().chat.slice(0,end).filter(m=>!m.is_system).slice(-2);
  return JSON.stringify(a.map(m=>[m.name,String(m.mes).slice(-6000)]));
 }
-async function scan(auto){
- const d=data(), stamp=version, id=ctx().chatId, input=exchange();
+async function scan(auto,end=ctx().chat.length){
+ const d=data(), stamp=version, id=ctx().chatId, input=exchange(end);
  if(!d||input==='[]'||busy||(auto&&d.mode==='off'))return;
  const now=d.now, snapshot=JSON.stringify(d.events);
  const report=s=>{status=s;list();};
@@ -133,7 +163,7 @@ async function scan(auto){
  prompt:JSON.stringify({known,latest:JSON.parse(input)})
  });
  if(stamp!==version||id!==ctx().chatId||data()!==d)return;
- if(now!==d.now||input!==exchange()||snapshot!==JSON.stringify(d.events))return report('Scene or timeline changed. Scan again if needed.');
+ if(now!==d.now||input!==exchange(end)||snapshot!==JSON.stringify(d.events))return report('Scene or timeline changed. Scan again if needed.');
  const rows=JSON.parse(result.trim().replace(/^\x60{3}(?:json)?\s*/i,'').replace(/\s*\x60{3}$/,''));
  if(!Array.isArray(rows)||rows.some(x=>typeof x!=='string'))throw Error();
  let count=0;
@@ -148,7 +178,7 @@ async function scan(auto){
  finally{busy=false;}
 }
 function change(){
- clearTimeout(timer);version++;editing=null;draft='';status='';
+ selected.clear();version++;editing=null;draft='';status='';
  sync();render();
 }
 function init(){
@@ -156,9 +186,12 @@ function init(){
  host.append(root);
  const c=ctx(), types=c.eventTypes||c.event_types;
  c.eventSource.on(types.CHAT_CHANGED,change);
- c.eventSource.on(types.MESSAGE_RECEIVED,()=>{
- clearTimeout(timer);
- if(data()&&data().mode!=='off')timer=setTimeout(()=>scan(true),1500);
+ c.eventSource.on(types.MESSAGE_SENT,async index=>{
+ const chat=ctx().chat;
+ const last=chat.length-1;
+ if(!data()||data().mode==='off'||(Number.isInteger(index)&&index!==last))return;
+ if(!chat[last]?.is_user||chat[last].is_system)return;
+ await scan(true,last+1);
  });
  change();
 }
