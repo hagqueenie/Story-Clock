@@ -62,7 +62,7 @@ function render(){
  <small>One extra model request per scan. Automatic scans use your sent message and the preceding kept reply. Scan now uses the latest two messages.</small>
  <small role="status"></small>
  <details><summary>Preview model instructions</summary><p id="scPreview"></p></details>
- <b id="scCount"></b><div class="line" id="scBulk"><button id="scAll">Select all suggestions</button><button id="scRemove"></button></div><div class="list"></div>`);
+ <b id="scCount"></b><div class="line" id="scBulk"><button id="scAll">Select all suggestions</button><button class="primary" id="scApprove"></button><button id="scRemove"></button></div><div class="list"></div>`);
  function button(parent,label,fn){
  const b=document.createElement('button');b.textContent=label;b.onclick=fn;parent.append(b);
  }
@@ -107,9 +107,11 @@ function list(){
  get('#scCount').textContent='Timeline · '+d.events.length+' events · '+d.events.filter(due).length+' due';
  const suggestions=d.events.filter(e=>e.kind==='review');
  for(const e of selected)if(!suggestions.includes(e))selected.delete(e);
- const remove=get('#scRemove'), all=get('#scAll');
+ const approve=get('#scApprove'), remove=get('#scRemove'), all=get('#scAll');
  get('#scBulk').style.display=suggestions.length?'flex':'none';
  function refresh(){
+ approve.disabled=!selected.size;
+ approve.textContent='Approve selected ('+selected.size+')';
  remove.disabled=!selected.size;
  remove.textContent='Delete selected ('+selected.size+')';
  all.textContent=selected.size===suggestions.length?'Clear selection':'Select all suggestions';
@@ -119,6 +121,15 @@ function list(){
  if(selected.size===suggestions.length)selected.clear();
  else suggestions.forEach(e=>selected.add(e));
  list();
+ };
+ approve.onclick=()=>{
+ const batch=d.events.filter(e=>e.kind==='review'&&selected.has(e));
+ if(!batch.length)return;
+ for(const e of batch)e.kind='done';
+ if(batch.includes(editing))get('#scKind').value='done';
+ selected.clear();
+ status='Approved '+batch.length+' suggestion'+(batch.length===1?'':'s')+'.';
+ save();list();
  };
  remove.onclick=()=>{
  if(!selected.size||!confirm('Delete '+selected.size+' selected suggestion(s)?'))return;

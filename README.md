@@ -1,4 +1,4 @@
-# Story Clock 1.1
+# Story Clock 1.2
 
 ## Install
 
@@ -26,6 +26,6 @@ Each scan sends up to two recent non-system messages (last 6,000 characters each
 
 ## Reviewing suggestions
 
-Check individual suggestions or select all, then choose Delete selected and confirm. Planned and happened entries are excluded. Selection resets on chat changes.
+Check individual suggestions or select all, then choose Approve selected to mark them Happened immediately, or choose Delete selected and confirm. Planned and happened entries are excluded. Selection resets on chat changes.
 
 Automatic capture runs when you send a user message. It reads that message and the previous visible non-system message, using the active swipe. Generating or regenerating a reply alone does not trigger capture. The scan can delay the next reply. Scan now still reads the latest exchange immediately. Existing entries from older versions are retained, including any from discarded replies. Changing a swipe after sending does not undo a scan.
